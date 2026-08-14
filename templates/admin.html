@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Visit History{% endblock %}
+{% block content %}
+<h1>Visit History</h1>
+
+<form method="GET" class="filter-form">
+    <input type="text" name="name" placeholder="Visitor name" value="{{ filters.name }}">
+    <input type="text" name="company" placeholder="Company" value="{{ filters.company }}">
+    <input type="text" name="host" placeholder="Host" value="{{ filters.host }}">
+    <select name="status">
+        <option value="">Any status</option>
+        <option value="checked_in" {% if filters.status == "checked_in" %}selected{% endif %}>Checked in</option>
+        <option value="checked_out" {% if filters.status == "checked_out" %}selected{% endif %}>Checked out</option>
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}">
+    <input type="date" name="date_to" value="{{ filters.date_to }}">
+    <button type="submit">Filter</button>
+    <a href="{{ url_for('admin') }}" class="clear-link">Clear</a>
+</form>
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Photo</th>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>Vehicle</th>
+            <th>Company</th>
+            <th>Host</th>
+            <th>Purpose</th>
+            <th>Card</th>
+            <th>Areas</th>
+            <th>Check in</th>
+            <th>Check out</th>
+            <th>Elapsed Time</th>
+            <th>Status</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for v in visits %}
+        <tr>
+            <td>
+                {% if v.photo_filename %}
+                <img class="thumb" src="{{ url_for('photos', filename=v.photo_filename) }}">
+                {% endif %}
+            </td>
+            <td>{{ v.visitor_name }}</td>
+            <td>{{ v.phone_number or "-" }}</td>
+            <td>{{ v.vehicle_number or "-" }}</td>
+            <td>{{ v.company or "-" }}</td>
+            <td>{{ v.host or "-" }}</td>
+            <td>{{ v.purpose or "-" }}</td>
+            <td>{{ v.card.card_number if v.card else "-" }}</td>
+            <td>{{ v.areas | map(attribute="name") | join(", ") if v.areas else "-" }}</td>
+            <td><span class="local-time" data-utc="{{ utc_iso(v.check_in_time) }}">{{ v.check_in_time.strftime("%Y-%m-%dT%H:%M") }}Z</span></td>
+            <td>{% if v.check_out_time %}<span class="local-time" data-utc="{{ utc_iso(v.check_out_time) }}">{{ v.check_out_time.strftime("%Y-%m-%dT%H:%M") }}Z</span>{% else %}-{% endif %}</td>
+            <td>{{ format_elapsed(v) }}</td>
+            <td><span class="badge badge-{{ v.status }}">{{ v.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="13" class="empty">No visits match these filters.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

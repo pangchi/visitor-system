@@ -1,0 +1,92 @@
+{# Expects in context: available_cards, available_cards_json, available_areas,
+   data_retention_days, redirect_to (either "checkin" or "kiosk") #}
+<div class="retention-notice">
+    Your information, including your photo, is kept for
+    {{ data_retention_days }} day{{ "s" if data_retention_days != 1 else "" }}
+    after checkout and then automatically and permanently deleted.
+</div>
+
+<form method="POST" action="{{ url_for('checkin') }}" id="checkin-form" class="card-form">
+    <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
+    <div class="form-grid">
+        <div class="form-col">
+            <label>Visitor name *</label>
+            <input type="text" name="visitor_name" required autofocus>
+
+            <label>Phone number</label>
+            <input type="tel" name="phone_number" id="phone_number">
+            <span class="field-error" id="phone-error"></span>
+
+            <label>Vehicle number (optional)</label>
+            <input type="text" name="vehicle_number" autocomplete="off">
+
+            <label>Company</label>
+            <input type="text" name="company">
+
+            <label>Host/ Person/ department visiting</label>
+            <input type="text" name="host">
+
+            <label>Purpose of visit</label>
+            <input type="text" name="purpose">
+
+            <label>Access card number *</label>
+            <div class="card-picker">
+                <div class="card-search-row">
+                    <input type="text" id="card_search" placeholder="Type to search, or scan a card"
+                           autocomplete="off" {% if not available_cards %}disabled{% endif %}>
+                    <button type="button" id="scan-card-btn" {% if not available_cards %}disabled{% endif %}>
+                        Scan QR/Barcode
+                    </button>
+                </div>
+                <div id="card-options" class="card-options-list" style="display:none;"></div>
+                <input type="hidden" name="card_id" id="card_id_input">
+                <span class="field-error" id="card-error"></span>
+                {% if not available_cards %}
+                <span class="muted">No cards available at this plant.</span>
+                {% endif %}
+            </div>
+
+            <div id="scanner-panel" class="scanner-panel" style="display:none;">
+                <div id="qr-reader"></div>
+                <div class="camera-buttons">
+                    <button type="button" id="stop-scan-btn">Cancel Scan</button>
+                </div>
+                <span class="field-error" id="scan-error"></span>
+            </div>
+
+            <label>Access area(s)</label>
+            <div class="checkbox-group">
+                {% for a in available_areas %}
+                <label class="checkbox-item">
+                    <input type="checkbox" name="area_ids" value="{{ a.id }}"> {{ a.name }}
+                </label>
+                {% else %}
+                <span class="muted">No areas set up for this plant yet.</span>
+                {% endfor %}
+            </div>
+
+            <input type="hidden" name="photo_data" id="photo_data">
+            <button type="submit" id="submit-btn" disabled>Take photo to enable check-in</button>
+        </div>
+
+        <div class="form-col camera-col">
+            <label>Visitor photo *</label>
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas" style="display:none;"></canvas>
+            <img id="preview" style="display:none;">
+            <div class="camera-buttons">
+                <button type="button" id="capture-btn">Capture Photo</button>
+                <button type="button" id="retake-btn" style="display:none;">Retake</button>
+            </div>
+            <span class="field-error" id="face-status"></span>
+        </div>
+    </div>
+</form>
+
+<script id="available-cards-data" type="application/json">{{ available_cards_json | tojson }}</script>
+<script>window.FACE_MODEL_BASE_URL = {{ url_for('static', filename='models') | tojson }};</script>
+<script src="{{ url_for('static', filename='lib/html5-qrcode.min.js') }}"></script>
+<script src="{{ url_for('static', filename='lib/face-api.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/webcam.js') }}"></script>
+<script src="{{ url_for('static', filename='js/validation.js') }}"></script>
+<script src="{{ url_for('static', filename='js/card_select.js') }}"></script>

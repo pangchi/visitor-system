@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Visitor Register{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">Visitor Register &amp; Access Cards
+        {% if current_plant %}<span class="plant-tag">{{ current_plant.name }}</span>{% endif %}
+    </div>
+    <nav>
+        <a href="{{ url_for('checkin') }}">Check In</a>
+        <a href="{{ url_for('checkout') }}">Check Out</a>
+        <a href="{{ url_for('admin') }}">History</a>
+        <a href="{{ url_for('cards') }}">Cards</a>
+        <a href="{{ url_for('areas') }}">Areas</a>
+        <a href="{{ url_for('settings_page') }}">Settings</a>
+        <a href="{{ url_for('select_plant') }}">Switch Plant</a>
+        <a href="{{ url_for('kiosk') }}">Kiosk View</a>
+    </nav>
+</header>
+
+<main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="flashes">
+            {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='js/local_time.js') }}"></script>
+</body>
+</html>

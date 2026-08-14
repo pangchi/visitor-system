@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Select Plant</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">Visitor Register &amp; Access Cards</div>
+</header>
+
+<main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="flashes">
+            {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <h1>Select Plant</h1>
+
+    {% if not plants %}
+    <p class="empty">No plants set up yet. Add one below to get started.</p>
+    {% else %}
+    <div class="plant-grid">
+        {% for p in plants %}
+        <a class="plant-tile" href="{{ url_for('set_plant', plant_id=p.id) }}">{{ p.name }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <h2 class="section-heading">Add a plant</h2>
+    <form method="POST" class="inline-form">
+        <input type="text" name="name" placeholder="Plant name" required>
+        <button type="submit">Add Plant</button>
+    </form>
+</main>
+</body>
+</html>

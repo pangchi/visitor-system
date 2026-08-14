@@ -1,0 +1,111 @@
+# systemd service for the Visitor Register app, running under Gunicorn
+# and bound to a Unix socket (rather than a TCP port) for Apache to
+# reverse-proxy to.
+#
+# Install:
+#   sudo cp deploy/visitor-system.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now visitor-system
+#
+# Check status / logs:
+#   sudo systemctl status visitor-system
+#   sudo journalctl -u visitor-system -f
+#
+# Restart after a code or .env change:
+#   sudo systemctl restart visitor-system
+#
+# --- Before enabling, edit the paths/user below to match your server ---
+# - Replace /opt/visitor-system with wherever you deployed this app.
+# - Replace `visitorapp` with a dedicated, unprivileged user you've
+#   created for running this app (recommended over running as root or
+#   as the Apache user directly). Create it with its home directory
+#   pointed at the app folder it already owns, rather than the default
+#   /home/<user> (which `--no-create-home` leaves listed in /etc/passwd
+#   but never actually creates -- anything that tries to write a
+#   cache/config file under $HOME, like pip or a Python REPL history
+#   file, then fails with "Permission denied: '/home/visitorapp'"):
+#     sudo useradd --system --no-create-home --home-dir /opt/visitor-system --shell /usr/sbin/nologin visitorapp
+#   (Environment=HOME= below is set explicitly too, as a second layer of
+#   protection in case the account ends up created some other way.)
+# - Set Group= to whatever group Apache runs as on your distro:
+#   Debian/Ubuntu default is `www-data`; RHEL/CentOS/Fedora default is
+#   `apache`. This group needs read/write access to the socket so Apache
+#   can proxy to it -- RuntimeDirectory below creates the socket's parent
+#   directory owned by User:Group with mode 0750, and --umask 007 on
+#   gunicorn makes the socket file itself group-rw.
+
+[Unit]
+Description=Gunicorn instance serving the Visitor Register app
+After=network.target postgresql.service
+# Remove the postgresql.service dependency above if your database is on
+# a different machine.
+
+[Service]
+User=visitorapp
+Group=www-data
+WorkingDirectory=/opt/visitor-system
+
+# See the useradd note above -- this makes $HOME point somewhere
+# `visitorapp` actually owns and can write to, regardless of what its
+# passwd entry says.
+Environment=HOME=/opt/visitor-system
+
+# Loads DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, SECRET_KEY, and
+# (if you're deploying under a subfolder) URL_PREFIX -- see .env.example.
+# Keep this file's permissions tight (chmod 640, owned by visitorapp)
+# since it holds the database password.
+EnvironmentFile=/opt/visitor-system/.env
+
+# URL_PREFIX (for subfolder deployments) is set in .env, NOT here --
+# deliberately, so that re-copying this template file over an existing
+# installation (e.g. after picking up a project update) can never
+# silently wipe out a server-specific setting. .env is a persistent file
+# you create once from .env.example and this file never touches.
+
+# Creates /run/visitor-system (mode 0750, owned by User:Group) before the
+# service starts, and removes it on stop -- this is where the socket file
+# lives.
+RuntimeDirectory=visitor-system
+RuntimeDirectoryMode=0750
+
+# App logs default to ../visitor-system_logs relative to WorkingDirectory
+# above (see LOG_DIR in config.py / .env.example) -- with
+# WorkingDirectory=/opt/visitor-system that resolves to
+# /opt/visitor-system_logs. Unlike RuntimeDirectory (which systemd creates
+# for you under /run on every start), this is a persistent directory the
+# app tries to create itself on startup with os.makedirs() -- which will
+# fail with a permission error if /opt itself isn't writable by
+# `visitorapp`. Create it once yourself instead, before first starting
+# the service:
+#   sudo mkdir -p /opt/visitor-system_logs
+#   sudo chown visitorapp:visitorapp /opt/visitor-system_logs
+
+ExecStart=/opt/visitor-system/venv/bin/gunicorn \
+    --workers 3 \
+    --bind unix:/run/visitor-system/visitor-system.sock \
+    --umask 007 \
+    --access-logfile - \
+    --error-logfile - \
+    --no-control-socket \
+    wsgi:app
+# --no-control-socket disables Gunicorn's separate control socket for the
+# `gunicornc` remote-management CLI tool (Gunicorn 25.1+), which this
+# deployment doesn't use. Without this flag it defaults to
+# $HOME/.gunicorn/gunicorn.ctl (i.e. /opt/visitor-system/.gunicorn here,
+# per the Environment=HOME= line above) and fails to start that socket if
+# that location isn't writable for any reason -- logged as "[ERROR]
+# Control server error: [Errno 13] Permission denied: ...". This is
+# unrelated to Gunicorn's main HTTP socket (--bind above), which is
+# unaffected either way; disabling this just means `gunicornc` can't
+# attach to this instance, which isn't part of this deployment anyway.
+
+Restart=on-failure
+RestartSec=3
+
+# Basic sandboxing -- tighten further if your distro's systemd supports
+# ProtectSystem=strict plus a ReadWritePaths= for the photos/ folder.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

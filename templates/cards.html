@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Access Cards{% endblock %}
+{% block content %}
+<h1>Access Card Pool</h1>
+
+<form method="POST" class="inline-form">
+    <input type="hidden" name="action" value="add">
+    <input type="text" name="card_number" placeholder="New card number" required>
+    <button type="submit">Add Card</button>
+</form>
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Card #</th>
+            <th>Status</th>
+            <th>Currently with</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for c in cards %}
+        <tr>
+            <td>{{ c.card_number }}</td>
+            <td><span class="badge badge-{{ c.status }}">{{ c.status }}</span></td>
+            <td>
+                {% if c.status == "issued" %}
+                    {% for v in c.visits %}
+                        {% if v.status == "checked_in" %}{{ v.visitor_name }}{% endif %}
+                    {% endfor %}
+                {% else %}-{% endif %}
+            </td>
+            <td>
+                {% if c.status == "available" %}
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="retire">
+                    <input type="hidden" name="card_id" value="{{ c.id }}">
+                    <button type="submit">Retire</button>
+                </form>
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="lost">
+                    <input type="hidden" name="card_id" value="{{ c.id }}">
+                    <button type="submit">Mark Lost</button>
+                </form>
+                {% elif c.status == "retired" %}
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="reactivate">
+                    <input type="hidden" name="card_id" value="{{ c.id }}">
+                    <button type="submit">Reactivate</button>
+                </form>
+                {% elif c.status == "issued" %}
+                <span class="muted">Check the visitor out to free this card</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

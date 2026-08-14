@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Access Areas{% endblock %}
+{% block content %}
+<h1>Access Areas</h1>
+
+<form method="POST" class="inline-form">
+    <input type="hidden" name="action" value="add">
+    <input type="text" name="name" placeholder="New area name" required>
+    <button type="submit">Add Area</button>
+</form>
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Area</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for a in areas %}
+        <tr>
+            <td>{{ a.name }}</td>
+            <td>
+                {% if a.active %}
+                <span class="badge badge-available">active</span>
+                {% else %}
+                <span class="badge badge-retired">inactive</span>
+                {% endif %}
+            </td>
+            <td>
+                {% if a.active %}
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="deactivate">
+                    <input type="hidden" name="area_id" value="{{ a.id }}">
+                    <button type="submit">Deactivate</button>
+                </form>
+                {% else %}
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="activate">
+                    <input type="hidden" name="area_id" value="{{ a.id }}">
+                    <button type="submit">Reactivate</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="empty">No areas set up yet for this plant.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

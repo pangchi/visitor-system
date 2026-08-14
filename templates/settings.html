@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+<div class="card-form">
+    <h2 class="section-heading" style="margin-top:0;">Data retention</h2>
+    <p class="muted" style="margin-bottom:14px;">
+        Visitor records — including phone number, company, host, purpose,
+        and photo — are automatically and permanently deleted this many
+        days after checkout. This applies across all plants. Visitors who
+        are still checked in are never affected, regardless of how long
+        ago they checked in.
+    </p>
+    <form method="POST" class="inline-form">
+        <label for="data_retention_days" style="font-weight:600; font-size:14px;">
+            Keep visitor data for
+        </label>
+        <input type="number" name="data_retention_days" id="data_retention_days"
+               min="1" step="1" value="{{ settings.data_retention_days }}" style="width:90px;">
+        <span>day(s)</span>
+        <button type="submit">Save</button>
+    </form>
+</div>
+{% endblock %}

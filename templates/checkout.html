@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Check Out{% endblock %}
+{% block content %}
+<h1>Currently Checked In</h1>
+
+{% if not visits %}
+<p class="empty">No visitors are currently checked in.</p>
+{% else %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Photo</th>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>Vehicle</th>
+            <th>Company</th>
+            <th>Host</th>
+            <th>Card</th>
+            <th>Checked in</th>
+            <th>Elapsed Time</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for v in visits %}
+        <tr>
+            <td>
+                {% if v.photo_filename %}
+                <img class="thumb" src="{{ url_for('photos', filename=v.photo_filename) }}">
+                {% endif %}
+            </td>
+            <td>{{ v.visitor_name }}</td>
+            <td>{{ v.phone_number or "-" }}</td>
+            <td>{{ v.vehicle_number or "-" }}</td>
+            <td>{{ v.company or "-" }}</td>
+            <td>{{ v.host or "-" }}</td>
+            <td>{{ v.card.card_number if v.card else "-" }}</td>
+            <td><span class="local-time" data-utc="{{ utc_iso(v.check_in_time) }}">{{ v.check_in_time.strftime("%Y-%m-%dT%H:%M") }}Z</span></td>
+            <td>{{ format_elapsed(v) }}</td>
+            <td>
+                <form method="POST" action="{{ url_for('do_checkout', visit_id=v.id) }}" class="checkout-form" data-visitor-name="{{ v.visitor_name }}">
+                    <button type="submit">Check Out</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+
+<script src="{{ url_for('static', filename='js/checkout_confirm.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visitor Kiosk{% if current_plant %} — {{ current_plant.name }}{% endif %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{# Deliberately standalone -- does NOT extend base.html. There is no nav
+   bar here at all, and therefore no link from this page to History,
+   Cards, Areas, or Switch Plant. See the comment on the /kiosk route in
+   app.py for what this restriction does and doesn't cover. #}
+<header class="topbar">
+    <div class="brand">Visitor Kiosk
+        {% if current_plant %}<span class="plant-tag">{{ current_plant.name }}</span>{% endif %}
+    </div>
+</header>
+
+<main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="flashes">
+            {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <h1>Visitor Check-In</h1>
+    {% include "_checkin_form.html" %}
+
+    <h1 class="section-heading" style="font-size:22px; margin-top:36px;">Check Out</h1>
+    {% if not visits %}
+    <p class="empty">No visitors are currently checked in.</p>
+    {% else %}
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Photo</th>
+                <th>Name</th>
+                <th>Checked in</th>
+                <th>Elapsed Time</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for v in visits %}
+            <tr>
+                <td>
+                    {% if v.photo_filename %}
+                    <img class="thumb" src="{{ url_for('photos', filename=v.photo_filename) }}">
+                    {% endif %}
+                </td>
+                <td>{{ v.visitor_name }}</td>
+                <td><span class="local-time" data-utc="{{ utc_iso(v.check_in_time) }}">{{ v.check_in_time.strftime("%Y-%m-%dT%H:%M") }}Z</span></td>
+                <td>{{ format_elapsed(v) }}</td>
+                <td>
+                    <form method="POST" action="{{ url_for('do_checkout', visit_id=v.id) }}" class="checkout-form" data-visitor-name="{{ v.visitor_name }}">
+                        <input type="hidden" name="redirect_to" value="kiosk">
+                        <button type="submit">Check Out</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='js/local_time.js') }}"></script>
+<script src="{{ url_for('static', filename='js/checkout_confirm.js') }}"></script>
+</body>
+</html>
