@@ -285,6 +285,50 @@ and both `/checkout`'s and `/kiosk`'s checkout buttons post to the same
 the backend which page to redirect back to afterward, so the two flows
 share all their validation/business logic instead of duplicating it.
 
+## Database connection monitoring
+
+Every page polls `/health/db` in the background every 15 seconds
+(`static/js/db_health.js`) — a lightweight endpoint that runs `SELECT 1`
+and returns 200/`{"status": "ok"}` if the database answered, or
+503/`{"status": "error"}` if it didn't. If two checks in a row fail (a
+single blip doesn't trigger it, to avoid a false alarm from one slow
+request), a red banner appears at the top of the page automatically —
+**no reload and no manual check needed**; it's already running in the
+background on every page the moment it loads. The banner clears itself
+automatically on the next successful check, again with no action needed.
+
+This only *reports* an outage — it doesn't work around one. Any page or
+action that actually needs the database (check-in, checkout, History,
+etc.) will still fail while the database is down; the banner just makes
+that visible immediately, everywhere, instead of everyone independently
+discovering it the hard way. Static assets (CSS/JS) and the health check
+itself are specifically exempted from the app's per-request database
+lookup (see `load_current_plant()` in `app.py`) so they keep working
+during an outage — otherwise the health-check script couldn't even load
+on a fresh page visit while the database was down, which would defeat
+the point.
+
+**I tested this against a genuinely broken database connection** (not
+just by reading the code): patched the actual SQLAlchemy engine to fail
+every connection attempt, then confirmed `/health/db` correctly reports
+503, static assets keep loading, a DB-dependent page correctly fails,
+and — the key requirement — `/health/db` reflects the database being
+healthy again on the very next check once the simulated outage was
+lifted, with no reload or restart involved anywhere in that recovery.
+
+If you want a longer or shorter check interval, or a different failure
+threshold before the banner appears, both are constants near the top of
+`static/js/db_health.js` (`CHECK_INTERVAL_MS`, `FAILURE_THRESHOLD`).
+
+## Version number
+
+The current version is a single line in the `VERSION` file at the
+project root (currently `1.0.0`), shown in the footer of every page and
+included in `/health/db`'s JSON response. Bumping it for a release is
+just editing that one file — nothing else reads or needs to change. If
+you want it tied to git tags/commits instead of a manually-maintained
+file, that's a reasonable follow-up but isn't wired up here.
+
 ## Requirements
 
 - Python 3.10+

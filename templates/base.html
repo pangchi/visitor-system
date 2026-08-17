@@ -35,7 +35,11 @@
     {% endwith %}
 
     {% block content %}{% endblock %}
+
+    <div class="version-footer">v{{ app_version }}</div>
 </main>
+<script>window.DB_HEALTH_URL = {{ url_for('health_db') | tojson }};</script>
+<script src="{{ url_for('static', filename='js/db_health.js') }}"></script>
 <script src="{{ url_for('static', filename='js/local_time.js') }}"></script>
 </body>
 </html>

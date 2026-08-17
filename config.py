@@ -6,6 +6,17 @@ load_dotenv()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PHOTO_DIR = os.path.join(BASE_DIR, "photos")
 
+# App version, shown in the UI footer and returned by /health/db. Read
+# from the VERSION file (a single line, e.g. "1.0.0") rather than hardcoded
+# here, so bumping it for a release doesn't require touching any .py file --
+# just edit VERSION. Falls back to "unknown" rather than failing to start
+# if the file is somehow missing (e.g. a stripped-down deployment archive).
+try:
+    with open(os.path.join(BASE_DIR, "VERSION")) as _f:
+        APP_VERSION = _f.read().strip() or "unknown"
+except OSError:
+    APP_VERSION = "unknown"
+
 # Sibling directory to the app folder by default (e.g. app in
 # /opt/visitor-system -> logs in /opt/visitor-system_logs), so log files
 # survive a redeploy that replaces the app directory, and don't end up in

@@ -9,7 +9,7 @@ from logging.handlers import TimedRotatingFileHandler
 
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    flash, session, g, Response, abort
+    flash, session, g, Response, abort, jsonify
 )
 from flask_migrate import Migrate
 from werkzeug.utils import safe_join
@@ -387,6 +387,20 @@ def load_current_plant():
     and send the user to the plant picker if none is selected yet (or the
     one they had picked no longer exists)."""
     g.current_plant = None
+    g.all_plants = []
+
+    # These must work independently of database connectivity: /health/db
+    # is literally what detects a DB outage, and static/photo files don't
+    # need plant context at all. Skipping the plant lookup for them means
+    # a DB outage doesn't ALSO take down CSS/JS/photo serving -- which
+    # matters because if it did, the health-check banner script itself
+    # (static/js/db_health.js) couldn't load on a fresh page visit during
+    # an outage, and someone reloading mid-outage would see a bare 500
+    # error instead of a working page shell with the warning banner.
+    no_plant_lookup = {"health_db", "static", "photos"}
+    if request.endpoint in no_plant_lookup:
+        return
+
     g.all_plants = Plant.query.order_by(Plant.name).all()
 
     plant_id = session.get("plant_id")
@@ -394,7 +408,7 @@ def load_current_plant():
         g.current_plant = Plant.query.get(plant_id)
 
     # Endpoints that must stay reachable without a plant selected.
-    exempt = {"select_plant", "set_plant", "static", "photos"}
+    exempt = {"select_plant", "set_plant"}
     if request.endpoint in exempt:
         return
 
@@ -404,7 +418,35 @@ def load_current_plant():
 
 @app.context_processor
 def inject_plant_context():
-    return {"current_plant": g.get("current_plant"), "all_plants": g.get("all_plants", [])}
+    return {
+        "current_plant": g.get("current_plant"),
+        "all_plants": g.get("all_plants", []),
+        "app_version": config.APP_VERSION,
+    }
+
+
+@app.route("/health/db")
+def health_db():
+    """Lightweight liveness check for the database connection, polled
+    client-side (see static/js/db_health.js) so a lost DB connection shows
+    a banner automatically without anyone needing to reload the page or
+    run a query themselves. Deliberately does the simplest possible query
+    (SELECT 1) rather than touching any real table, so this stays fast and
+    doesn't depend on any particular table/migration state -- it's purely
+    "can we talk to Postgres at all" and correctly returns 503 the moment
+    Postgres is unreachable."""
+    from sqlalchemy import text
+
+    try:
+        db.session.execute(text("SELECT 1"))
+        return jsonify({"status": "ok", "version": config.APP_VERSION}), 200
+    except Exception as e:
+        app.logger.error("DB health check failed: %s", e)
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return jsonify({"status": "error", "version": config.APP_VERSION, "message": "Database unavailable"}), 503
 
 
 # ---------- plant selection ----------
