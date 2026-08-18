@@ -422,6 +422,7 @@ def inject_plant_context():
         "current_plant": g.get("current_plant"),
         "all_plants": g.get("all_plants", []),
         "app_version": config.APP_VERSION,
+        "build_date": config.BUILD_DATE,
     }
 
 
@@ -439,14 +440,17 @@ def health_db():
 
     try:
         db.session.execute(text("SELECT 1"))
-        return jsonify({"status": "ok", "version": config.APP_VERSION}), 200
+        return jsonify({"status": "ok", "version": config.APP_VERSION, "build_date": config.BUILD_DATE}), 200
     except Exception as e:
         app.logger.error("DB health check failed: %s", e)
         try:
             db.session.rollback()
         except Exception:
             pass
-        return jsonify({"status": "error", "version": config.APP_VERSION, "message": "Database unavailable"}), 503
+        return jsonify({
+            "status": "error", "version": config.APP_VERSION, "build_date": config.BUILD_DATE,
+            "message": "Database unavailable",
+        }), 503
 
 
 # ---------- plant selection ----------

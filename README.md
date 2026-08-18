@@ -323,11 +323,25 @@ threshold before the banner appears, both are constants near the top of
 ## Version number
 
 The current version is a single line in the `VERSION` file at the
-project root (currently `1.0.0`), shown in the footer of every page and
-included in `/health/db`'s JSON response. Bumping it for a release is
-just editing that one file — nothing else reads or needs to change. If
-you want it tied to git tags/commits instead of a manually-maintained
-file, that's a reasonable follow-up but isn't wired up here.
+project root (currently `1.0.0`), shown in the footer of every page
+alongside the build date and included in `/health/db`'s JSON response.
+Bumping it for a release is just editing that one file — nothing else
+reads or needs to change. If you want it tied to git tags/commits instead
+of a manually-maintained file, that's a reasonable follow-up but isn't
+wired up here.
+
+The build date works the same way, in a separate `BUILD_DATE` file — a
+single line, ISO 8601 date and time with a UTC offset (e.g.
+`2026-08-18T01:51:58+00:00`) — also shown in the footer and in
+`/health/db`. Uses local server time with its real offset, not forced to
+UTC — a literal trailing `Z` is only correct for true UTC/Zulu time, so
+if the server isn't on UTC, generate it with the offset rather than `-u`:
+```bash
+date +"%Y-%m-%dT%H:%M:%S%:z"
+```
+It's maintained by hand alongside `VERSION`, not auto-derived from a
+commit or file timestamp; update both files together when cutting a
+release.
 
 ## Requirements
 

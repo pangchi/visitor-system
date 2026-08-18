@@ -17,6 +17,19 @@ try:
 except OSError:
     APP_VERSION = "unknown"
 
+# Build date, shown alongside APP_VERSION in the footer and in /health/db --
+# same file-based pattern as VERSION (a single line, ISO 8601 date+time
+# with a UTC offset, e.g. "2026-08-18T01:51:58+00:00" -- local server
+# time, not forced to UTC, hence a real offset rather than a literal "Z"
+# (which would only be correct for true UTC/Zulu time). Update both files
+# together when cutting a release; this is a plain timestamp maintained by
+# hand, not auto-derived from a commit or file timestamp.
+try:
+    with open(os.path.join(BASE_DIR, "BUILD_DATE")) as _f:
+        BUILD_DATE = _f.read().strip() or "unknown"
+except OSError:
+    BUILD_DATE = "unknown"
+
 # Sibling directory to the app folder by default (e.g. app in
 # /opt/visitor-system -> logs in /opt/visitor-system_logs), so log files
 # survive a redeploy that replaces the app directory, and don't end up in

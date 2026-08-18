@@ -40,7 +40,7 @@
         <button type="submit">Add Plant</button>
     </form>
 
-    <div class="version-footer">v{{ app_version }}</div>
+    <div class="version-footer">v{{ app_version }} &middot; Built {{ build_date }}</div>
 </main>
 
 <script>window.DB_HEALTH_URL = {{ url_for('health_db') | tojson }};</script>
