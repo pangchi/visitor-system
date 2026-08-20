@@ -636,8 +636,26 @@ def photos(filename):
     if path is None or not os.path.isfile(path):
         abort(404)
 
-    with open(path, "rb") as f:
-        raw = f.read()
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except PermissionError:
+        # Almost always means photos/ (or this specific file) got its
+        # ownership reset to root by a redeploy step that extracted/copied
+        # files as root without re-chowning afterward -- see "Photo
+        # encryption" / deployment troubleshooting in the README. Logged
+        # explicitly here (rather than letting a bare PermissionError
+        # traceback speak for itself) since this exact failure mode has
+        # come up more than once during this app's own deployment.
+        app.logger.error(
+            "Permission denied reading photo '%s' -- check ownership of %s "
+            "(likely needs: sudo chown -R visitorapp:visitorapp %s)",
+            filename, config.PHOTO_DIR, config.PHOTO_DIR,
+        )
+        abort(500)
+    except OSError as e:
+        app.logger.error("Could not read photo '%s': %s", filename, e)
+        abort(500)
 
     image_bytes = decrypt_bytes(raw)
     return Response(
