@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Register — {{ event.name }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{# Public, unauthenticated page -- no nav, nothing else reachable from
+   here, same reasoning as templates/kiosk.html. #}
+<header class="topbar">
+    <div class="brand">Seminar Registration</div>
+</header>
+
+<main class="container" style="max-width:480px;">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="flashes">
+            {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <h1>{{ event.name }}</h1>
+    <p class="muted">{{ event.event_date.strftime("%Y-%m-%d") }}{% if event.host %} &middot; Hosted by {{ event.host }}{% endif %}</p>
+
+    <form method="POST" class="card-form">
+        <label>Name *</label>
+        <input type="text" name="visitor_name" required autofocus>
+
+        <label>Company</label>
+        <input type="text" name="company">
+
+        <label>Phone number</label>
+        <input type="tel" name="phone_number">
+
+        <button type="submit" style="margin-top:18px;">Register</button>
+    </form>
+
+    <p class="muted" style="margin-top:16px;">
+        After registering, you'll get a confirmation to print or save on your phone.
+        Bring it to the security post on the day of the event.
+    </p>
+</main>
+</body>
+</html>

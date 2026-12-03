@@ -55,17 +55,24 @@ The app supports multiple plants from one shared deployment/database:
   on the page** — see **Kiosk mode** below for exactly what that does and
   doesn't restrict.
 - **History** (`/admin`) — searchable/filterable log of all visits (name,
-  company, host, status, date range), with photo thumbnails, the access
-  area(s) granted, and an elapsed-time column (time on-site, computed from
-  check-in to check-out — or to "now", marked "(ongoing)", if the visitor
-  hasn't checked out yet).
-- **Cards** (`/cards`) — manage the physical card pool: add new cards,
-  retire a card, mark one lost, or reactivate a retired card. A card that's
+  company, host, status, date range), with photo thumbnails (a small
+  server-generated preview — see **Photo thumbnails** below — click one to
+  open the full-resolution photo), the access area(s) granted, and an
+  elapsed-time column (time on-site, computed from check-in to check-out —
+  or to "now", marked "(ongoing)", if the visitor hasn't checked out yet).
+- **Cards** (`/cards`) — manage the physical card pool: add new cards
+  (optionally naming a custodian at the same time), retire a card, mark one
+  lost, or reactivate a retired card. Each card also has an editable
+  **Custodian** field (e.g. "Reception Desk", "Security Post 2") recording
+  who at the plant is responsible for the physical card itself, independent
+  of whichever visitor currently has it checked out. A card that's
   currently issued can't be retired until the visitor checks out.
 - **Areas** (`/areas`) — manage the list of access areas visitors can be
   granted at the selected plant (e.g. "Warehouse", "Office", "Production
   Floor"). Deactivating an area removes it from the check-in checklist
   without touching the history of past visits that used it.
+- **Events** (`/events`) — create seminar/event pre-registration links and
+  see each event's registrations; see **Seminar pre-registration** below.
 - **Settings** (`/settings`) — currently just the data retention period
   (see **Data retention** below); global across all plants, not
   per-plant.
@@ -220,10 +227,11 @@ plants (not per-plant).
   something this purge will clean up on its own.
 - **This is a full, permanent deletion, not an anonymization or
   soft-delete.** The entire `visits` row is removed (including its
-  access-area associations), and its photo file (if any) is deleted from
-  `photos/`. There's no "trash"/undo, and no partial-purge option (e.g.
-  keeping the name but dropping the photo) — see `purge_old_visitor_data()`
-  in `app.py` if you want to change that behavior.
+  access-area associations), and its photo file and thumbnail (if any) are
+  deleted from `photos/`. There's no "trash"/undo, and no partial-purge
+  option (e.g. keeping the name but dropping the photo) — see
+  `purge_old_visitor_data()` in `app.py` if you want to change that
+  behavior.
 - **Two ways it runs:**
   1. Opportunistically, right before every check-in (same trigger point
      as the disk-space photo purge above) — so on a busy kiosk, old data
@@ -243,6 +251,62 @@ plants (not per-plant).
 - The check-in page displays the current retention period to visitors
   (pulled live from **Settings**, not hardcoded) as a brief transparency
   notice above the form.
+
+## Photo thumbnails
+
+Every check-in photo gets a second, smaller copy generated server-side at
+capture time (`generate_thumbnail()` in `app.py`, via Pillow): center-cropped
+to a square and resized to 160x160, then encrypted and saved alongside the
+full photo (`Visit.photo_thumb_filename`). **History**, **Check Out**, and
+**Kiosk** all load this smaller file for their table previews instead of the
+full-resolution capture, which is both faster (far less data to download and
+decrypt per row) and lighter on the server. Clicking a thumbnail on History
+or Check Out opens the full photo in a new tab.
+
+A visit from before this feature was added simply has no
+`photo_thumb_filename` — those rows fall back to displaying the full photo
+directly, same as always, rather than erroring. The thumbnail is purged
+alongside the full photo by both purge mechanisms above (disk-space and data
+retention), so it never outlives the record it belongs to.
+
+## Seminar pre-registration
+
+For a one-off seminar, open house, or similar event, you can let attendees
+register themselves ahead of time instead of typing everyone's details in by
+hand at the door:
+
+1. On the **Events** page (`/events`), create an event (name, date, and an
+   optional host) for the currently-selected plant — pre-registration is
+   plant-specific, same as cards and areas. This gives you a registration
+   link (`/register/<token>`) to share with attendees however you like
+   (email, chat, a poster's QR code, etc.) — there's no email-sending built
+   in.
+2. Each attendee opens the link and fills in their own name, company, and
+   phone number — no photo, no card, nothing security-relevant; that still
+   only happens at the door. On submitting, they get a printable
+   confirmation page with a QR code, meant to be printed or shown from their
+   phone, and the instruction to bring it to the security post.
+3. On the day, at **Check-In** (or **Kiosk**), staff either type the
+   attendee's name into the "Pre-registered for a seminar?" search box or
+   scan their confirmation's QR code with **Scan QR**. A match pre-fills the
+   name/company/host fields; the rest of check-in (photo, card, areas) works
+   exactly as it would for a walk-in. Submitting marks that pre-registration
+   `checked_in` and links it to the resulting visit record.
+4. Any pre-registration still `pending` after the fact can be marked
+   **No-show** from the Events page — there's no automatic cutoff by event
+   date, since walk-up pre-registration on the day itself is normal, not an
+   edge case.
+
+Closing an event (**Close Registration** on the Events page) stops it
+showing up in the check-in search and 404s the public registration link,
+but keeps all its existing registration records — it doesn't delete
+anything. Registrant name and phone number are encrypted at rest the same
+way as a regular visit's (see **Data encryption** above); company and event
+details are plain text, same rationale as a visit's company/host/purpose
+fields. Pre-registrations aren't currently swept up by the **Data
+retention** purge above — only checked-in visits are — so a seminar's
+registration history persists until you remove the event yourself (there's
+no delete-event action in the UI yet; drop the row directly if you need to).
 
 ## Kiosk mode
 
@@ -323,7 +387,7 @@ threshold before the banner appears, both are constants near the top of
 ## Version number
 
 The current version is a single line in the `VERSION` file at the
-project root (currently `1.0.0`), shown in the footer of every page
+project root (currently `1.3.0`), shown in the footer of every page
 alongside the build date and included in `/health/db`'s JSON response.
 Bumping it for a release is just editing that one file — nothing else
 reads or needs to change. If you want it tied to git tags/commits instead
@@ -889,7 +953,9 @@ same number regardless of viewer timezone.
 
 - **plants**: `name` (unique). Everything else hangs off a plant.
 - **cards**: `plant_id` (FK), `card_number` (unique *within* a plant, not
-  globally), `status` (`available` / `issued` / `retired` / `lost`), `notes`.
+  globally), `status` (`available` / `issued` / `retired` / `lost`),
+  `notes`, `custodian_name` (plain text — who at the plant is responsible
+  for the physical card; not visitor PII, not encrypted).
 - **areas**: `plant_id` (FK), `name` (unique *within* a plant), `active`.
   Access areas visitors can be granted, e.g. "Warehouse", "Office".
 - **visits**: `plant_id` (FK), visitor details (`visitor_name`,
@@ -897,12 +963,21 @@ same number regardless of viewer timezone.
   encryption** above; `phone_number` max 15 chars,
   brackets/hyphens/`+`/spaces stripped, *before* encryption;
   `vehicle_number` optional, free text, no format validation),
-  `photo_filename`, `card_id`
+  `photo_filename`, `photo_thumb_filename` (see **Photo thumbnails**
+  above), `card_id`
   (FK to the card issued for that visit), a many-to-many link to `areas`
   via a `visit_areas` join table, `check_in_time`, `check_out_time`,
   `status` (`checked_in` / `checked_out`). Rows in this table are what
   **Data retention** (above) automatically deletes once a checked-out
   visit ages past the configured retention period.
+- **events**: `plant_id` (FK), `name`, `event_date`, `host`, `token`
+  (unique — the public `/register/<token>` link), `active` (closing an
+  event sets this `false`). See **Seminar pre-registration** above.
+- **pre_registrations**: `event_id` (FK), `visitor_name` and
+  `phone_number` encrypted at rest (same as `visits`), `company`, `token`
+  (unique — the attendee's own QR code), `status` (`pending` /
+  `checked_in` / `no_show`), `visit_id` (FK, set once the attendee is
+  actually checked in).
 - **settings**: a single row (id=1), currently just
   `data_retention_days` (default 30). Global, not per-plant. Fetched via
   `get_settings()` in `app.py`, which lazily creates the row with
@@ -929,3 +1004,11 @@ the card becomes assignable again once its status flips back to
   categorization — if you need per-visitor-type card ranges (e.g.
   contractor cards vs. guest cards), add a category field to `Card` and
   filter the dropdown in the `checkin` view in `app.py`.
+- `/register/<token>` is public and unauthenticated by design (that's the
+  point — attendees self-register), but it's also unthrottled: nothing
+  stops someone from submitting it repeatedly. Fine for an internal/trusted
+  event link, but add rate-limiting (e.g. Flask-Limiter) if the link might
+  end up somewhere public.
+- Pre-registrations aren't swept up by the **Data retention** purge — see
+  **Seminar pre-registration** above — so they persist indefinitely unless
+  removed by hand.

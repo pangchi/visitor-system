@@ -1,4 +1,5 @@
 import base64
+import io
 import logging
 import os
 import re
@@ -7,15 +8,17 @@ import uuid
 from datetime import datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 
+import qrcode
 from flask import (
     Flask, render_template, request, redirect, url_for,
     flash, session, g, Response, abort, jsonify
 )
 from flask_migrate import Migrate
+from PIL import Image
 from werkzeug.utils import safe_join
 
 import config
-from models import db, Card, Visit, Plant, Area, Settings
+from models import db, Card, Visit, Plant, Area, Settings, Event, PreRegistration
 from crypto import (
     validate_encryption_key, encrypt_value, is_encrypted,
     encrypt_bytes, decrypt_bytes, is_encrypted_bytes,
@@ -125,25 +128,64 @@ app.jinja_env.globals["utc_iso"] = utc_iso
 
 # ---------- helpers ----------
 
+# Square side length, in pixels, of a generated photo thumbnail -- large
+# enough to still look sharp at up to ~2x the 44px CSS display size (see
+# .thumb in style.css) on a retina screen, small enough that table pages
+# load far faster than downloading/decrypting each visitor's full-res
+# capture just to show a tiny preview.
+THUMBNAIL_SIZE = 160
+
+
+def generate_thumbnail(image_bytes, size=THUMBNAIL_SIZE):
+    """Center-crop to square and resize, returning PNG bytes. Center-
+    cropping (rather than squashing) keeps faces centered and undistorted
+    for the passport-style captures this app takes."""
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    w, h = img.size
+    side = min(w, h)
+    left, top = (w - side) // 2, (h - side) // 2
+    img = img.crop((left, top, left + side, top + side)).resize((size, size), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def save_photo(data_url):
     """Decode a data:image/png;base64,... string from the webcam capture,
     encrypt it (see crypto.py -- same DATA_ENCRYPTION_KEY as the encrypted
-    database fields), and save it to the photos folder. The file on disk
-    is Fernet ciphertext, not a viewable PNG -- it's decrypted again on
-    the way out in the photos() route below. Returns the filename, or
-    None."""
+    database fields), and save it to the photos folder, along with a
+    smaller server-generated thumbnail (see generate_thumbnail() above),
+    encrypted the same way. Both files on disk are Fernet ciphertext, not
+    viewable PNGs -- they're decrypted again on the way out in the
+    photos() route below. Returns (photo_filename, thumb_filename); either
+    can be None (photo_filename only if decoding failed; thumb_filename
+    alone if thumbnail generation failed, in which case callers/templates
+    fall back to the full photo)."""
     if not data_url or "," not in data_url:
-        return None
+        return None, None
     header, encoded = data_url.split(",", 1)
     try:
         image_bytes = base64.b64decode(encoded)
     except Exception:
-        return None
+        return None, None
+
     filename = f"{uuid.uuid4().hex}.png"
     path = os.path.join(config.PHOTO_DIR, filename)
     with open(path, "wb") as f:
         f.write(encrypt_bytes(image_bytes))
-    return filename
+
+    thumb_filename = None
+    try:
+        thumb_bytes = generate_thumbnail(image_bytes)
+        thumb_filename = f"{uuid.uuid4().hex}_thumb.png"
+        thumb_path = os.path.join(config.PHOTO_DIR, thumb_filename)
+        with open(thumb_path, "wb") as f:
+            f.write(encrypt_bytes(thumb_bytes))
+    except Exception as e:
+        app.logger.warning("Thumbnail generation failed, falling back to full photo: %s", e)
+        thumb_filename = None
+
+    return filename, thumb_filename
 
 
 def sanitize_phone(raw):
@@ -199,13 +241,17 @@ def purge_old_photos_if_disk_full():
 
     purged_count = 0
     for visit in candidates:
-        file_path = os.path.join(config.PHOTO_DIR, visit.photo_filename)
-        try:
-            if os.path.exists(file_path):
-                os.remove(file_path)
-        except OSError:
-            pass
+        for fname in (visit.photo_filename, visit.photo_thumb_filename):
+            if not fname:
+                continue
+            file_path = os.path.join(config.PHOTO_DIR, fname)
+            try:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+            except OSError:
+                pass
         visit.photo_filename = None
+        visit.photo_thumb_filename = None
         db.session.commit()
         purged_count += 1
 
@@ -220,6 +266,36 @@ def purge_old_photos_if_disk_full():
         "Disk-space photo purge finished: removed %d photo(s), usage now %.1f%%.",
         purged_count, usage,
     )
+
+
+def pending_preregs_for_plant(plant_id):
+    """Pending (not yet checked in) seminar pre-registrations across all
+    active events at this plant, for the check-in form's pre-registration
+    lookup (type-to-search + QR scan -- see static/js/prereg_select.js,
+    mirroring the existing card-picker pattern). Scoped to active events
+    only, same reasoning as available_cards: no point offering a match
+    against a closed-out event."""
+    rows = (
+        PreRegistration.query.join(Event)
+        .filter(
+            Event.plant_id == plant_id,
+            Event.active.is_(True),
+            PreRegistration.status == "pending",
+        )
+        .order_by(PreRegistration.visitor_name)
+        .all()
+    )
+    return [
+        {
+            "id": p.id,
+            "token": p.token,
+            "visitor_name": p.visitor_name,
+            "company": p.company or "",
+            "host": p.event.host or "",
+            "event_name": p.event.name,
+        }
+        for p in rows
+    ]
 
 
 def get_settings():
@@ -261,8 +337,10 @@ def purge_old_visitor_data():
 
     purged_count = 0
     for visit in old_visits:
-        if visit.photo_filename:
-            file_path = os.path.join(config.PHOTO_DIR, visit.photo_filename)
+        for fname in (visit.photo_filename, visit.photo_thumb_filename):
+            if not fname:
+                continue
+            file_path = os.path.join(config.PHOTO_DIR, fname)
             try:
                 if os.path.exists(file_path):
                     os.remove(file_path)
@@ -407,8 +485,11 @@ def load_current_plant():
     if plant_id:
         g.current_plant = Plant.query.get(plant_id)
 
-    # Endpoints that must stay reachable without a plant selected.
-    exempt = {"select_plant", "set_plant"}
+    # Endpoints that must stay reachable without a plant selected. The
+    # register/confirmation pair is public-facing (an attendee's own
+    # phone or laptop, with no session plant at all) and gets its plant
+    # from the event the token belongs to, not from `session`.
+    exempt = {"select_plant", "set_plant", "register", "registration_confirmation"}
     if request.endpoint in exempt:
         return
 
@@ -505,6 +586,7 @@ def checkin():
         photo_data = request.form.get("photo_data", "")
         card_id = request.form.get("card_id", "").strip()
         area_ids = request.form.getlist("area_ids")
+        prereg_id = request.form.get("prereg_id", "").strip()
 
         if not visitor_name:
             flash("Visitor name is required.", "error")
@@ -530,10 +612,29 @@ def checkin():
                 Area.id.in_(area_ids), Area.plant_id == plant.id
             ).all()
 
+        # A pre-registration is an optional accelerator, not a requirement
+        # -- if the id is missing, stale, or from another plant's event, we
+        # just proceed as an ordinary walk-in rather than blocking check-in
+        # over it.
+        prereg = None
+        if prereg_id:
+            prereg = (
+                PreRegistration.query.join(Event)
+                .filter(PreRegistration.id == prereg_id, Event.plant_id == plant.id,
+                        PreRegistration.status == "pending")
+                .first()
+            )
+            if prereg is None:
+                app.logger.warning(
+                    "Check-in at %s: pre-registration id=%s not found/pending; "
+                    "continuing as a regular check-in (visitor '%s')",
+                    plant.name, prereg_id, visitor_name,
+                )
+
         purge_old_photos_if_disk_full()
         purge_old_visitor_data()
 
-        photo_filename = save_photo(photo_data)
+        photo_filename, photo_thumb_filename = save_photo(photo_data)
         if photo_filename is None:
             app.logger.warning(
                 "Check-in rejected at %s: photo capture failed (visitor '%s')",
@@ -551,6 +652,7 @@ def checkin():
             host=host,
             purpose=purpose,
             photo_filename=photo_filename,
+            photo_thumb_filename=photo_thumb_filename,
             card_id=card.id,
             areas=selected_areas,
             check_in_time=datetime.utcnow(),
@@ -558,12 +660,19 @@ def checkin():
         )
         card.status = "issued"
         db.session.add(visit)
+        db.session.flush()  # assigns visit.id, needed below before commit
+
+        if prereg is not None:
+            prereg.status = "checked_in"
+            prereg.visit_id = visit.id
+
         db.session.commit()
 
         area_names = ", ".join(a.name for a in selected_areas) or "-"
         app.logger.info(
-            "Checked in '%s' at %s: card=%s, host=%s, company=%s, areas=[%s]",
+            "Checked in '%s' at %s: card=%s, host=%s, company=%s, areas=[%s]%s",
             visitor_name, plant.name, card.card_number, host or "-", company or "-", area_names,
+            f", pre-registration #{prereg.id} matched" if prereg is not None else "",
         )
         flash(f"Checked in. Card {card.card_number} issued to {visitor_name}.", "success")
         return redirect(url_for(redirect_endpoint))
@@ -587,6 +696,7 @@ def checkin():
         available_cards=available_cards,
         available_cards_json=available_cards_json,
         available_areas=available_areas,
+        available_preregs_json=pending_preregs_for_plant(plant.id),
         data_retention_days=settings.data_retention_days,
         redirect_to="checkin",
     )
@@ -743,15 +853,32 @@ def cards():
 
         if action == "add":
             card_number = request.form.get("card_number", "").strip()
+            custodian_name = request.form.get("custodian_name", "").strip()
             if card_number:
                 existing = Card.query.filter_by(plant_id=plant.id, card_number=card_number).first()
                 if existing:
                     flash(f"Card {card_number} already exists at {plant.name}.", "error")
                 else:
-                    db.session.add(Card(plant_id=plant.id, card_number=card_number, status="available"))
+                    db.session.add(Card(
+                        plant_id=plant.id, card_number=card_number, status="available",
+                        custodian_name=custodian_name or None,
+                    ))
                     db.session.commit()
                     app.logger.info("Card added at %s: %s", plant.name, card_number)
                     flash(f"Card {card_number} added.", "success")
+
+        elif action == "set_custodian":
+            card_id = request.form.get("card_id")
+            custodian_name = request.form.get("custodian_name", "").strip()
+            card = Card.query.filter_by(id=card_id, plant_id=plant.id).first()
+            if card:
+                card.custodian_name = custodian_name or None
+                db.session.commit()
+                app.logger.info(
+                    "Custodian set at %s for card %s: '%s'",
+                    plant.name, card.card_number, custodian_name or "-",
+                )
+                flash(f"Custodian updated for card {card.card_number}.", "success")
 
         elif action == "retire":
             card_id = request.form.get("card_id")
@@ -831,6 +958,128 @@ def areas():
     return render_template("areas.html", areas=all_areas)
 
 
+# ---------- seminar pre-registration ----------
+
+def qr_data_uri(data):
+    """A QR code encoding `data`, as a data: URI PNG -- embedded directly
+    in the confirmation page's <img src>, no separate file or route
+    needed. The registrant's token is encoded as plain text (not a URL):
+    it's scanned back in by staff at the check-in desk using the same
+    client-side matching approach as the existing card-number QR scan
+    (see static/js/card_select.js / prereg_select.js), not by a phone
+    camera following a link."""
+    img = qrcode.make(data)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+@app.route("/events", methods=["GET", "POST"])
+def events():
+    """Admin page (plant-scoped, same as Cards/Areas) to create seminar
+    events and get each one's self-service pre-registration link, and to
+    see each event's registrations with counts. Closing an event
+    (action=close) stops it appearing in the check-in pre-registration
+    lookup and on the public /register/<token> page, but doesn't delete
+    its data -- registrations already made are kept."""
+    plant = g.current_plant
+
+    if request.method == "POST":
+        action = request.form.get("action")
+
+        if action == "create":
+            name = request.form.get("name", "").strip()
+            host = request.form.get("host", "").strip()
+            raw_date = request.form.get("event_date", "").strip()
+            event_date = None
+            if raw_date:
+                try:
+                    event_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+                except ValueError:
+                    event_date = None
+            if not name or event_date is None:
+                flash("Event name and a valid date are required.", "error")
+            else:
+                db.session.add(Event(plant_id=plant.id, name=name, event_date=event_date, host=host))
+                db.session.commit()
+                app.logger.info("Event created at %s: '%s' (%s)", plant.name, name, event_date)
+                flash(f"Event '{name}' created. Share its registration link below.", "success")
+
+        elif action == "close":
+            event = Event.query.filter_by(id=request.form.get("event_id"), plant_id=plant.id).first()
+            if event:
+                event.active = False
+                db.session.commit()
+                flash(f"Registration closed for '{event.name}'.", "success")
+
+        elif action == "reopen":
+            event = Event.query.filter_by(id=request.form.get("event_id"), plant_id=plant.id).first()
+            if event:
+                event.active = True
+                db.session.commit()
+                flash(f"Registration reopened for '{event.name}'.", "success")
+
+        elif action == "mark_no_show":
+            prereg = (
+                PreRegistration.query.join(Event)
+                .filter(PreRegistration.id == request.form.get("prereg_id"), Event.plant_id == plant.id)
+                .first()
+            )
+            if prereg and prereg.status == "pending":
+                prereg.status = "no_show"
+                db.session.commit()
+                flash(f"{prereg.visitor_name} marked as a no-show.", "success")
+
+        return redirect(url_for("events"))
+
+    all_events = (
+        Event.query.filter_by(plant_id=plant.id).order_by(Event.event_date.desc()).all()
+    )
+    return render_template("events.html", events=all_events)
+
+
+@app.route("/register/<token>", methods=["GET", "POST"])
+def register(token):
+    """Public, unauthenticated self-service seminar pre-registration page.
+    No plant has to be selected to reach this -- see the `exempt` set in
+    load_current_plant() above -- the plant comes from the event the
+    token belongs to, not from the visiting browser's session."""
+    event = Event.query.filter_by(token=token, active=True).first_or_404()
+
+    if request.method == "POST":
+        visitor_name = request.form.get("visitor_name", "").strip()
+        company = request.form.get("company", "").strip()
+        phone_number = sanitize_phone(request.form.get("phone_number", ""))
+
+        if not visitor_name:
+            flash("Name is required.", "error")
+            return render_template("register.html", event=event)
+
+        prereg = PreRegistration(
+            event_id=event.id, visitor_name=visitor_name, company=company, phone_number=phone_number,
+        )
+        db.session.add(prereg)
+        db.session.commit()
+        app.logger.info(
+            "Pre-registered '%s' for event '%s' at %s", visitor_name, event.name, event.plant.name,
+        )
+        return redirect(url_for("registration_confirmation", token=prereg.token))
+
+    return render_template("register.html", event=event)
+
+
+@app.route("/register/confirmation/<token>")
+def registration_confirmation(token):
+    """Printable confirmation for a completed pre-registration, with a QR
+    code the attendee brings (printed or on their phone) to the security
+    post, so staff can scan it at /checkin instead of typing their details
+    in by hand. Standalone page, same reasoning as templates/kiosk.html --
+    no admin nav, nothing else reachable from it."""
+    prereg = PreRegistration.query.filter_by(token=token).first_or_404()
+    qr_uri = qr_data_uri(prereg.token)
+    return render_template("register_confirmation.html", prereg=prereg, qr_uri=qr_uri)
+
+
 @app.route("/kiosk")
 def kiosk():
     """A locked-down, self-contained check-in/check-out page for the
@@ -880,6 +1129,7 @@ def kiosk():
         available_cards=available_cards,
         available_cards_json=available_cards_json,
         available_areas=available_areas,
+        available_preregs_json=pending_preregs_for_plant(plant.id),
         visits=active_visits,
         data_retention_days=settings.data_retention_days,
         redirect_to="kiosk",

@@ -1,5 +1,5 @@
 {# Expects in context: available_cards, available_cards_json, available_areas,
-   data_retention_days, redirect_to (either "checkin" or "kiosk") #}
+   available_preregs_json, data_retention_days, redirect_to (either "checkin" or "kiosk") #}
 <div class="retention-notice">
     Your information, including your photo, is kept for
     {{ data_retention_days }} day{{ "s" if data_retention_days != 1 else "" }}
@@ -8,12 +8,35 @@
     Administrative fees may be levied in event of lost card(s).
 </div>
 
+{% if available_preregs_json %}
+<div class="card-form" style="margin-bottom:16px;">
+    <label>Pre-registered for a seminar?</label>
+    <div class="card-picker">
+        <div class="card-search-row">
+            <input type="text" id="prereg_search" placeholder="Type attendee name, or scan their confirmation"
+                   autocomplete="off">
+            <button type="button" id="scan-prereg-btn">Scan QR</button>
+        </div>
+        <div id="prereg-options" class="card-options-list" style="display:none;"></div>
+    </div>
+    <div id="prereg-scanner-panel" class="scanner-panel" style="display:none;">
+        <div id="prereg-qr-reader"></div>
+        <div class="camera-buttons">
+            <button type="button" id="prereg-stop-scan-btn">Cancel Scan</button>
+        </div>
+        <span class="field-error" id="prereg-scan-error"></span>
+    </div>
+    <span class="field-error field-info" id="prereg-matched-info"></span>
+</div>
+{% endif %}
+
 <form method="POST" action="{{ url_for('checkin') }}" id="checkin-form" class="card-form">
     <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
+    <input type="hidden" name="prereg_id" id="prereg_id_input">
     <div class="form-grid">
         <div class="form-col">
             <label>Visitor name *</label>
-            <input type="text" name="visitor_name" required autofocus>
+            <input type="text" name="visitor_name" id="visitor_name" required autofocus>
 
             <label>Phone number</label>
             <input type="tel" name="phone_number" id="phone_number">
@@ -23,10 +46,10 @@
             <input type="text" name="vehicle_number" autocomplete="off">
 
             <label>Company</label>
-            <input type="text" name="company">
+            <input type="text" name="company" id="company">
 
             <label>Host/ Person/ department visiting</label>
-            <input type="text" name="host">
+            <input type="text" name="host" id="host">
 
             <label>Purpose of visit</label>
             <input type="text" name="purpose">
@@ -86,9 +109,11 @@
 </form>
 
 <script id="available-cards-data" type="application/json">{{ available_cards_json | tojson }}</script>
+<script id="available-preregs-data" type="application/json">{{ (available_preregs_json or []) | tojson }}</script>
 <script>window.FACE_MODEL_BASE_URL = {{ url_for('static', filename='models') | tojson }};</script>
 <script src="{{ url_for('static', filename='lib/html5-qrcode.min.js') }}"></script>
 <script src="{{ url_for('static', filename='lib/face-api.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/webcam.js') }}"></script>
 <script src="{{ url_for('static', filename='js/validation.js') }}"></script>
 <script src="{{ url_for('static', filename='js/card_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/prereg_select.js') }}"></script>

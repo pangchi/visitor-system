@@ -41,7 +41,9 @@
         <tr>
             <td>
                 {% if v.photo_filename %}
-                <img class="thumb" src="{{ url_for('photos', filename=v.photo_filename) }}">
+                <a href="{{ url_for('photos', filename=v.photo_filename) }}" target="_blank">
+                    <img class="thumb" src="{{ url_for('photos', filename=v.photo_thumb_filename or v.photo_filename) }}">
+                </a>
                 {% endif %}
             </td>
             <td>{{ v.visitor_name }}</td>

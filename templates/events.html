@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Events{% endblock %}
+{% block content %}
+<h1>Seminar Events</h1>
+
+<form method="POST" class="inline-form">
+    <input type="hidden" name="action" value="create">
+    <input type="text" name="name" placeholder="Event name" required>
+    <input type="date" name="event_date" required>
+    <input type="text" name="host" placeholder="Host (optional)">
+    <button type="submit">Create Event</button>
+</form>
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Event</th>
+            <th>Date</th>
+            <th>Host</th>
+            <th>Registration link</th>
+            <th>Pending</th>
+            <th>Checked in</th>
+            <th>No-show</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for e in events %}
+        {% set pending = e.registrations | selectattr("status", "equalto", "pending") | list %}
+        {% set checked_in = e.registrations | selectattr("status", "equalto", "checked_in") | list %}
+        {% set no_show = e.registrations | selectattr("status", "equalto", "no_show") | list %}
+        <tr>
+            <td>{{ e.name }}</td>
+            <td>{{ e.event_date.strftime("%Y-%m-%d") }}</td>
+            <td>{{ e.host or "-" }}</td>
+            <td>
+                <input type="text" readonly value="{{ url_for('register', token=e.token, _external=True) }}"
+                       style="width:100%; font-size:12px;" onclick="this.select();">
+            </td>
+            <td>{{ pending | length }}</td>
+            <td>{{ checked_in | length }}</td>
+            <td>{{ no_show | length }}</td>
+            <td><span class="badge badge-{{ 'available' if e.active else 'retired' }}">{{ 'open' if e.active else 'closed' }}</span></td>
+            <td>
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="event_id" value="{{ e.id }}">
+                    {% if e.active %}
+                    <input type="hidden" name="action" value="close">
+                    <button type="submit">Close Registration</button>
+                    {% else %}
+                    <input type="hidden" name="action" value="reopen">
+                    <button type="submit">Reopen</button>
+                    {% endif %}
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty">No events yet.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<h1 class="section-heading">Registrations</h1>
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Event</th>
+            <th>Name</th>
+            <th>Company</th>
+            <th>Phone</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for e in events %}
+            {% for p in e.registrations %}
+            <tr>
+                <td>{{ e.name }}</td>
+                <td>{{ p.visitor_name }}</td>
+                <td>{{ p.company or "-" }}</td>
+                <td>{{ p.phone_number or "-" }}</td>
+                <td><span class="badge badge-{{ 'checked_in' if p.status == 'checked_in' else ('available' if p.status == 'pending' else 'lost') }}">{{ p.status }}</span></td>
+                <td>
+                    {% if p.status == "pending" %}
+                    <form method="POST" class="inline-form">
+                        <input type="hidden" name="action" value="mark_no_show">
+                        <input type="hidden" name="prereg_id" value="{{ p.id }}">
+                        <button type="submit">Mark No-show</button>
+                    </form>
+                    {% else %}-{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        {% else %}
+        <tr><td colspan="6" class="empty">No registrations yet.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

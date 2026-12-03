@@ -6,6 +6,7 @@
 <form method="POST" class="inline-form">
     <input type="hidden" name="action" value="add">
     <input type="text" name="card_number" placeholder="New card number" required>
+    <input type="text" name="custodian_name" placeholder="Custodian (optional)">
     <button type="submit">Add Card</button>
 </form>
 
@@ -15,6 +16,7 @@
             <th>Card #</th>
             <th>Status</th>
             <th>Currently with</th>
+            <th>Custodian</th>
             <th></th>
         </tr>
     </thead>
@@ -29,6 +31,14 @@
                         {% if v.status == "checked_in" %}{{ v.visitor_name }}{% endif %}
                     {% endfor %}
                 {% else %}-{% endif %}
+            </td>
+            <td>
+                <form method="POST" class="inline-form">
+                    <input type="hidden" name="action" value="set_custodian">
+                    <input type="hidden" name="card_id" value="{{ c.id }}">
+                    <input type="text" name="custodian_name" value="{{ c.custodian_name or '' }}" placeholder="-">
+                    <button type="submit">Save</button>
+                </form>
             </td>
             <td>
                 {% if c.status == "available" %}

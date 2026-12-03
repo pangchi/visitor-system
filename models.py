@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.types import TypeDecorator, Text
@@ -93,6 +94,11 @@ class Card(db.Model):
     # available | issued | retired | lost
     status = db.Column(db.String(20), nullable=False, default="available")
     notes = db.Column(db.String(255))
+    # Plain text, not encrypted -- this names whoever at the plant is
+    # responsible for the physical card (e.g. "Security desk", "Reception"),
+    # not a visitor, so it isn't visitor PII under the same protection as
+    # Visit.visitor_name/phone_number/vehicle_number.
+    custodian_name = db.Column(db.String(120))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     visits = db.relationship("Visit", back_populates="card")
@@ -104,6 +110,7 @@ class Card(db.Model):
             "card_number": self.card_number,
             "status": self.status,
             "notes": self.notes,
+            "custodian_name": self.custodian_name,
         }
 
 
@@ -121,6 +128,13 @@ class Visit(db.Model):
     host = db.Column(db.String(120))
     purpose = db.Column(db.String(255))
     photo_filename = db.Column(db.String(255))
+    # Smaller, server-generated copy of photo_filename (see
+    # generate_thumbnail() in app.py) used in table listings (History,
+    # Check Out, Kiosk) so those pages don't have to download and decrypt
+    # a full-resolution photo per row just to show a 44x44 preview. Same
+    # encrypt-at-rest treatment as the full photo. Nullable so visits from
+    # before this feature was added just fall back to the full photo.
+    photo_thumb_filename = db.Column(db.String(255))
 
     card_id = db.Column(db.Integer, db.ForeignKey("cards.id"), nullable=True)
     card = db.relationship("Card", back_populates="visits")
@@ -144,9 +158,69 @@ class Visit(db.Model):
             "host": self.host,
             "purpose": self.purpose,
             "photo_filename": self.photo_filename,
+            "photo_thumb_filename": self.photo_thumb_filename,
             "card_number": self.card.card_number if self.card else None,
             "areas": [a.name for a in self.areas],
             "check_in_time": self.check_in_time.isoformat() if self.check_in_time else None,
             "check_out_time": self.check_out_time.isoformat() if self.check_out_time else None,
             "status": self.status,
         }
+
+
+class Event(db.Model):
+    """A seminar/event that visitors can pre-register for ahead of time.
+    Scoped to a single plant -- pre-registration doesn't span plants, same
+    as everything else in this app. `token` is the public, unguessable
+    part of the self-service registration link
+    (/register/<token>), generated once and never reused."""
+    __tablename__ = "events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    plant_id = db.Column(db.Integer, db.ForeignKey("plants.id"), nullable=False)
+    plant = db.relationship("Plant")
+
+    name = db.Column(db.String(200), nullable=False)
+    event_date = db.Column(db.Date, nullable=False)
+    host = db.Column(db.String(120))
+    token = db.Column(db.String(64), unique=True, nullable=False, default=lambda: uuid.uuid4().hex)
+    # Registration stays open until an admin closes it -- there's no
+    # automatic cutoff by event_date, since walk-up pre-registration on the
+    # day itself is a normal case, not an edge case.
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    registrations = db.relationship(
+        "PreRegistration", back_populates="event", cascade="all, delete-orphan"
+    )
+
+
+class PreRegistration(db.Model):
+    """One attendee's seminar pre-registration. Kept as its own table
+    rather than an early Visit row, because a pre-registration isn't a
+    visit yet -- no photo, no card, not on-site -- and must never show up
+    in "who's currently checked in" or history until the person actually
+    arrives and is checked in through the normal flow (see /checkin in
+    app.py), at which point visit_id links the two rows together.
+
+    `token` is this specific registrant's own code (distinct from the
+    event's registration-link token), embedded as a QR code on their
+    printable confirmation page and scanned at the check-in desk to look
+    the record up and pre-fill the check-in form."""
+    __tablename__ = "pre_registrations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey("events.id"), nullable=False)
+    event = db.relationship("Event", back_populates="registrations")
+
+    visitor_name = db.Column(EncryptedString, nullable=False)
+    company = db.Column(db.String(120))
+    phone_number = db.Column(EncryptedString)
+
+    token = db.Column(db.String(64), unique=True, nullable=False, default=lambda: uuid.uuid4().hex)
+
+    # pending | checked_in | no_show
+    status = db.Column(db.String(20), nullable=False, default="pending")
+    visit_id = db.Column(db.Integer, db.ForeignKey("visits.id"), nullable=True)
+    visit = db.relationship("Visit")
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
